@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Employee Attendance</title>
+    <!-- Simple, clean styling optimized for mobile screens -->
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f6f8;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+        .container {
+            background: #ffffff;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+            width: 100%;
+            max-width: 400px;
+            text-align: center;
+        }
+        h2 { color: #333; margin-bottom: 5px; }
+        .subtitle { color: #666; font-size: 14px; margin-bottom: 20px; }
+        input {
+            width: 100%;
+            padding: 12px;
+            margin: 10px 0;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            box-sizing: border-box;
+            font-size: 16px;
+        }
+        button {
+            width: 100%;
+            padding: 14px;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            font-size: 16px;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+        button:hover { background-color: #0056b3; }
+        .hidden { display: none; }
+        .action-btn {
+            padding: 18px;
+            font-size: 18px;
+            font-weight: bold;
+            margin: 10px 0;
+            border-radius: 8px;
+        }
+        .btn-in { background-color: #28a745; }
+        .btn-in:hover { background-color: #218838; }
+        .btn-bout { background-color: #fd7e14; }
+        .btn-bout:hover { background-color: #e8590c; }
+        .btn-bin { background-color: #17a2b8; }
+        .btn-bin:hover { background-color: #117a8b; }
+        .btn-out { background-color: #dc3545; }
+        .btn-out:hover { background-color: #c82333; }
+        #status-msg { margin-top: 15px; font-size: 14px; font-weight: bold; }
+        .offline-banner {
+            background-color: #ffc107;
+            color: #333;
+            padding: 8px;
+            font-size: 12px;
+            border-radius: 4px;
+            margin-bottom: 10px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <!-- OFFLINE STATUS NOTIFICATION -->
+    <div id="offline-banner" class="offline-banner hidden">⚠️ You are offline. Records will sync when connection returns.</div>
+
+    <!-- SCREEN 1: LOGIN -->
+    <div id="login-screen">
+        <h2>Staff Attendance</h2>
+        <div class="subtitle">Enter your details to log in</div>
+        <input type="text" id="employee-id" placeholder="Employee ID (e.g., EMP-1001)" autocomplete="off">
+        <input type="password" id="pin-code" placeholder="4-Digit PIN" maxlength="4" pattern="[0-9]*">
+        <button onclick="login()">Log In</button>
+    </div>
+
+    <!-- SCREEN 2: ATTENDANCE DASHBOARD -->
+    <div id="dashboard-screen" class="hidden">
+        <h2 id="welcome-user">Welcome</h2>
+        <div class="subtitle" id="user-dept">Department</div>
+        
+        <button class="action-btn btn-in" onclick="recordAttendance('TIME_IN')">🟢 TIME IN</button>
+        <button class="action-btn btn-bout" onclick="recordAttendance('BREAK_OUT')">🟠 BREAK OUT</button>
+        <button class="action-btn btn-bin" onclick="recordAttendance('BREAK_IN')">🔵 BREAK IN</button>
+        <button class="action-btn btn-out" onclick="recordAttendance('TIME_OUT')">🔴 TIME OUT</button>
+        
+        <button style="background-color: #6c757d; margin-top: 20px;" onclick="logout()">Log Out</button>
+    </div>
+
+    <div id="status-msg"></div>
+</div>
+
+<script>
+    // ⚠️ PASTE YOUR GOOGLE APPS SCRIPT WEB APP URL INSIDE THE QUOTES BELOW:
+    const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbydd2M1cvoR9Hic3-V8XnJgfxoH1QTMjrNlZbe2qTRNQ-HxoQhupdAimzx3b6XZEdTnAQ/exec;
+
+    let currentUser = null;
+    let currentCoords = { latitude: "N/A", longitude: "N/A" };
+
+    // Check online/offline status continuously
+    window.addEventListener('online', updateOnlineStatus);
+    window.addEventListener('offline', updateOnlineStatus);
+
+    function updateOnlineStatus() {
+        const banner = document.getElementById('offline-banner');
+        if (!navigator.onLine) {
+            banner.classList.remove('hidden');
+        } else {
+            banner.classList.add('hidden');
+            syncOfflineData(); // Try uploading any offline logs saved earlier
+        }
+    }
+    updateOnlineStatus(); // Run on startup
+
+    // Capture GPS location automatically upon loading dashboard
+    function getGPSLocation() {
+        if (navigator.geolocation) {
+            navigator.geolocation.getCurrentPosition(
+                function(position) {
+                    currentCoords.latitude = position.coords.latitude;
+                    currentCoords.longitude = position.coords.longitude;
+                },
+                function(error) {
+                    console.log("GPS permission denied or unavailable.");
+                }
+            );
+        }
+    }
+
+    // LOGIN FUNCTION
+    async function login() {
+        const empId = document.getElementById('employee-id').value.trim();
+        const pin = document.getElementById('pin-code').value.trim();
+        const msg = document.getElementById('status-msg');
+
+        if (!empId || !pin) {
+            msg.style.color = "red";
+            msg.innerText = "Please enter both Employee ID and PIN.";
+            return;
+        }
+
+        msg.style.color = "#333";
+        msg.innerText = "Verifying credentials...";
+
+        const payload = {
+            action: "LOGIN",
+            employeeId: empId,
+            pinCode: pin
+        };
+
+        try {
+            const response = await fetch(WEB_APP_URL, {
+                method: "POST",
+                body: JSON.stringify(payload)
+            });
+            const result = await response.json();
+
+            if (result.status === "SUCCESS") {
+                currentUser = result.employee;
+                document.getElementById('welcome-user').innerText = "Hello, " + currentUser.name;
+                document.getElementById('user-dept').innerText = currentUser.department;
+                
+                // Switch screens
+                document.getElementById('login-screen').classList.add('hidden');
+                document.getElementById('dashboard-screen').classList.remove('hidden');
+                msg.innerText = "";
+                
+                // Get GPS right away
+                getGPSLocation();
+            } else {
+                msg.style.color = "red";
+                msg.innerText = result.message;
+            }
+        } catch (error) {
+            msg.style.color = "red";
+            msg.innerText = "Connection error. Check your internet.";
+        }
+    }
+
+    // RECORD ATTENDANCE FUNCTION (Supports Offline Storage)
+    async function recordAttendance(actionType) {
+        const msg = document.getElementById('status-msg');
+        
+        const attendanceRecord = {
+            action: "RECORD_ATTENDANCE",
+            employeeId: currentUser.id,
+            employeeName: currentUser.name,
+            attendanceAction: actionType,
+            latitude: currentCoords.latitude,
+            longitude: currentCoords.longitude,
+            syncStatus: navigator.onLine ? "Live Online" : "Synced (Offline)"
+        };
+
+        if (navigator.onLine) {
+            try {
+                msg.style.color = "#007bff";
+                msg.innerText = "Recording...";
+                
+                const response = await fetch(WEB_APP_URL, {
+                    method: "POST",
+                    body: JSON.stringify(attendanceRecord)
+                });
+                const result = await response.json();
+
+                if (result.status === "SUCCESS") {
+                    msg.style.color = "green";
+                    msg.innerText = "Successfully recorded " + actionType.replace('_', ' ') + "!";
+                } else {
+                    msg.style.color = "red";
+                    msg.innerText = "Server error: " + result.message;
+                }
+            } catch (error) {
+                saveOfflineRecord(attendanceRecord);
+            }
+        } else {
+            // No internet: Save to browser local storage
+            saveOfflineRecord(attendanceRecord);
+        }
+    }
+
+    function saveOfflineRecord(record) {
+        let offlineQueue = JSON.parse(localStorage.getItem('offlineAttendance') || '[]');
+        offlineQueue.push(record);
+        localStorage.setItem('offlineAttendance', JSON.stringify(offlineQueue));
+        
+        const msg = document.getElementById('status-msg');
+        msg.style.color = "orange";
+        msg.innerText = "Offline: Saved to phone. Will upload when online.";
+    }
+
+    // SYNC OFFLINE DATA WHEN INTERNET RETURNS
+    async function syncOfflineData() {
+        let offlineQueue = JSON.parse(localStorage.getItem('offlineAttendance') || '[]');
+        if (offlineQueue.length === 0) return;
+
+        for (let i = 0; i < offlineQueue.length; i++) {
+            try {
+                await fetch(WEB_APP_URL, {
+                    method: "POST",
+                    body: JSON.stringify(offlineQueue[i])
+                });
+            } catch (e) {
+                return; // Stop syncing if connection drops again
+            }
+        }
+        // Clear queue once successfully sent
+        localStorage.removeItem('offlineAttendance');
+        console.log("Offline attendance logs successfully synced!");
+    }
+
+    function logout() {
+        currentUser = null;
+        document.getElementById('employee-id').value = "";
+        document.getElementById('pin-code').value = "";
+        document.getElementById('dashboard-screen').classList.add('hidden');
+        document.getElementById('login-screen').classList.remove('hidden');
+        document.getElementById('status-msg').innerText = "";
+    }
+</script>
+
+</body>
+</html>
